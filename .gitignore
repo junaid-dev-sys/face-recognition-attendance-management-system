@@ -1,0 +1,18 @@
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+venv/
+.venv/
+
+# Data (user-specific, should not be in version control)
+models/embeddings/*.npy
+models/embeddings/*_info.json
+data/registered_users/
+data/attendance_logs/

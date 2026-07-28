@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Attendance - Face Recognition System</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+    <div class="container py-4">
+        <header class="pb-3 mb-4 border-bottom">
+            <div class="d-flex justify-content-between align-items-center">
+                <h1 class="display-5 fw-bold">Attendance System</h1>
+                <a href="/" class="btn btn-outline-secondary">Back to Home</a>
+            </div>
+        </header>
+
+        <div class="row">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Mark Attendance with Webcam</h5>
+                        <p class="card-text">Use your webcam to mark attendance in real-time.</p>
+                        
+                        <div class="text-center">
+                            <button id="start-camera" class="btn btn-primary">Start Camera</button>
+                            <button id="capture-attendance" class="btn btn-success d-none">Mark Attendance</button>
+                        </div>
+                        
+                        <div class="mt-3">
+                            <video id="webcam" autoplay playsinline width="100%" style="display: none;"></video>
+                            <canvas id="canvas" style="display: none;"></canvas>
+                        </div>
+                        
+                        <div id="attendance-result" class="mt-3 d-none">
+                            <div class="alert" role="alert" id="result-message"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card mt-4">
+                    <div class="card-body">
+                        <h5 class="card-title">Upload Image</h5>
+                        <p class="card-text">Alternatively, upload an image to mark attendance.</p>
+                        
+                        <form id="upload-form" enctype="multipart/form-data">
+                            <div class="mb-3">
+                                <input type="file" class="form-control" id="image-upload" name="image" accept="image/*">
+                            </div>
+                            <button type="submit" class="btn btn-primary">Submit</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Today's Attendance ({{ date.strftime('%Y-%m-%d') }})</h5>
+                    </div>
+                    <div class="card-body" style="max-height: 500px; overflow-y: auto;">
+                        <table class="table table-striped">
+                            <thead>
+                                <tr>
+                                    <th>User ID</th>
+                                    <th>Name</th>
+                                    <th>First Seen</th>
+                                    <th>Last Seen</th>
+                                </tr>
+                            </thead>
+                            <tbody id="attendance-table">
+                                {% if attendance.empty %}
+                                <tr>
+                                    <td colspan="4" class="text-center">No attendance records for today</td>
+                                </tr>
+                                {% else %}
+                                {% for _, row in attendance.iterrows() %}
+                                <tr>
+                                    <td>{{ row['user_id'] }}</td>
+                                    <td>{{ row['name'] }}</td>
+                                    <td>{{ row['first_seen'] }}</td>
+                                    <td>{{ row['last_seen'] }}</td>
+                                </tr>
+                                {% endfor %}
+                                {% endif %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Webcam functionality
+        const startCameraButton = document.getElementById('start-camera');
+        const captureButton = document.getElementById('capture-attendance');
+        const webcamElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('canvas');
+        const resultDiv = document.getElementById('attendance-result');
+        const resultMessage = document.getElementById('result-message');
+        const attendanceTable = document.getElementById('attendance-table');
+        
+        startCameraButton.addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                webcamElement.srcObject = stream;
+                webcamElement.style.display = 'block';
+                startCameraButton.classList.add('d-none');
+                captureButton.classList.remove('d-none');
+            } catch (err) {
+                alert('Error accessing the camera: ' + err.message);
+            }
+        });
+        
+        captureButton.addEventListener('click', () => {
+            // Set canvas dimensions to match video
+            canvasElement.width = webcamElement.videoWidth;
+            canvasElement.height = webcamElement.videoHeight;
+            
+            // Draw video frame to canvas
+            canvasElement.getContext('2d').drawImage(webcamElement, 0, 0);
+            
+            // Get image data as base64
+            const imageData = canvasElement.toDataURL('image/jpeg');
+            
+            // Send to server for attendance recognition
+            markAttendance(imageData);
+        });
+        
+        // Image upload form
+        document.getElementById('upload-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const fileInput = document.getElementById('image-upload');
+            
+            if (fileInput.files.length === 0) {
+                alert('Please select an image file');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('image', fileInput.files[0]);
+            
+            fetch('/attendance', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(handleAttendanceResponse)
+            .catch(error => {
+                console.error('Error:', error);
+                showResult('danger', 'An error occurred while processing the request.');
+            });
+        });
+        
+        // Function to mark attendance with webcam image
+        function markAttendance(imageData) {
+            fetch('/attendance', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                },
+                body: 'webcam=' + encodeURIComponent(imageData)
+            })
+            .then(response => response.json())
+            .then(handleAttendanceResponse)
+            .catch(error => {
+                console.error('Error:', error);
+                showResult('danger', 'An error occurred while processing the request.');
+            });
+        }
+        
+        // Handle attendance response
+        function handleAttendanceResponse(data) {
+            if (data.error) {
+                showResult('danger', 'Error: ' + data.error);
+                return;
+            }
+            
+            if (data.success) {
+                showResult('success', `Attendance ${data.status.toLowerCase()} for ${data.name} (${data.user_id}) at ${data.time}`);
+                
+                // Update attendance table
+                updateAttendanceTable(data);
+                
+                // Stop camera if it's running
+                if (webcamElement.srcObject) {
+                    webcamElement.srcObject.getTracks().forEach(track => track.stop());
+                    webcamElement.style.display = 'none';
+                    captureButton.classList.add('d-none');
+                    startCameraButton.classList.remove('d-none');
+                }
+            }
+        }
+        
+        // Show result message
+        function showResult(type, message) {
+            resultMessage.textContent = message;
+            resultMessage.className = 'alert alert-' + type;
+            resultDiv.classList.remove('d-none');
+            
+            // Hide after 5 seconds
+            setTimeout(() => {
+                resultDiv.classList.add('d-none');
+            }, 5000);
+        }
+        
+        // Update attendance table with new record
+        function updateAttendanceTable(data) {
+            // Check if user already exists in table
+            const rows = attendanceTable.querySelectorAll('tr');
+            let userExists = false;
+            
+            for (let i = 0; i < rows.length; i++) {
+                const cells = rows[i].querySelectorAll('td');
+                if (cells.length > 0 && cells[0].textContent === data.user_id) {
+                    // Update the last seen cell
+                    cells[3].textContent = data.time;
+                    userExists = true;
+                    break;
+                }
+            }
+            
+            // Add new row if user doesn't exist
+            if (!userExists) {
+                // Remove "No attendance records" row if it exists
+                if (rows.length === 1 && rows[0].querySelector('td[colspan="4"]')) {
+                    attendanceTable.innerHTML = '';
+                }
+                
+                const newRow = document.createElement('tr');
+                newRow.innerHTML = `
+                    <td>${data.user_id}</td>
+                    <td>${data.name}</td>
+                    <td>${data.time}</td>
+                    <td>${data.time}</td>
+                `;
+                attendanceTable.appendChild(newRow);
+            }
+        }
+    </script>
+</body>
+</html>
